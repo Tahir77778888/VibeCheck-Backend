@@ -167,6 +167,12 @@ function Profile() {
         typeof Notification !== 'undefined' && Notification.permission === 'granted'
     );
 
+    // Social Connections (Followers / Following / Friends)
+    const [followLoading, setFollowLoading] = useState(false);
+    const [connectionsModalTab, setConnectionsModalTab] = useState(null); // 'followers' | 'following' | 'friends' | null
+    const [connectionsData, setConnectionsData] = useState({ followers: [], following: [], friends: [] });
+    const [connectionsLoading, setConnectionsLoading] = useState(false);
+
     // Custom Q&A States
     const [customAnswer, setCustomAnswer] = useState('');
     const [isEditingQ, setIsEditingQ] = useState(false);
@@ -184,7 +190,7 @@ function Profile() {
     const prevRatingsCountRef = useRef(null);
     const accent = '#ff2e93';
 
-    const loggedInUser = localStorage.getItem('vibe_username') || localStorage.getItem('username');
+    const loggedInUser = (localStorage.getItem('vibe_username') || localStorage.getItem('username') || '').replace('@', '');
     const isOwner = loggedInUser && loggedInUser.toLowerCase() === username.toLowerCase();
 
     const pollQuestions = [
@@ -273,6 +279,7 @@ function Profile() {
     useEffect(() => {
         prevRatingsCountRef.current = null;
         setUnreadCount(0);
+        setConnectionsModalTab(null);
         fetchProfile();
     }, [username]);
 
@@ -307,6 +314,100 @@ function Profile() {
 
         return () => clearInterval(interval);
     }, [username]);
+
+    // Social Helpers
+    const followersList = userData?.user?.followers || [];
+    const followingList = userData?.user?.following || [];
+    const friendsList = followersList.filter((u) => followingList.includes(u));
+
+    const isFollowingTarget =
+        !!loggedInUser &&
+        followersList.some((u) => u.toLowerCase() === loggedInUser.toLowerCase());
+
+    const isMutualFriend =
+        isFollowingTarget &&
+        followingList.some((u) => u.toLowerCase() === loggedInUser.toLowerCase());
+
+    const handleFollowToggle = async () => {
+        if (!loggedInUser) {
+            triggerToastAndAlert('Login Required 🔐', 'Follow karne ke liye pehle login karo!');
+            return;
+        }
+        if (followLoading || isOwner) return;
+
+        setFollowLoading(true);
+        try {
+            const cleanTarget = username.replace('@', '');
+            const res = await axios.post(
+                `https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanTarget}/follow`,
+                { currentUsername: loggedInUser }
+            );
+
+            setUserData((prev) =>
+                prev
+                    ? {
+                        ...prev,
+                        user: {
+                            ...prev.user,
+                            followers: res.data.followers || prev.user.followers,
+                            following: res.data.following || prev.user.following
+                        }
+                    }
+                    : prev
+            );
+
+            triggerToastAndAlert(
+                res.data.isMutual
+                    ? 'You are Friends now 🤝'
+                    : res.data.isFollowing
+                        ? `Following @${cleanTarget} ✨`
+                        : `Unfollowed @${cleanTarget}`,
+                res.data.isMutual ? 'Dono ek-dusre ko follow karte ho!' : 'Connection updated.'
+            );
+        } catch (err) {
+            console.error('Follow error:', err);
+            triggerToastAndAlert('Action Failed', 'Follow update nahi ho paaya.');
+        } finally {
+            setFollowLoading(false);
+        }
+    };
+
+    const openConnectionsModal = async (tab) => {
+        setConnectionsModalTab(tab);
+        setConnectionsLoading(true);
+        try {
+            const cleanTarget = username.replace('@', '');
+            const res = await axios.get(
+                `https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanTarget}/connections`
+            );
+            setConnectionsData({
+                followers: res.data.followers || [],
+                following: res.data.following || [],
+                friends: res.data.friends || []
+            });
+        } catch (err) {
+            console.error('Connections load error:', err);
+        } finally {
+            setConnectionsLoading(false);
+        }
+    };
+
+    // Vibe Trust Score Calculation (Overall Trust + Vibe Index)
+    const getVibeTrustScore = (scores) => {
+        if (!scores) return 50;
+        const trust = Number(scores.trust ?? 50);
+        const vibe = Number(scores.vibe ?? 50);
+        const intellect = Number(scores.intellect ?? 50);
+        const humor = Number(scores.humor ?? 50);
+        return Math.round(trust * 0.45 + vibe * 0.25 + intellect * 0.15 + humor * 0.15);
+    };
+
+    const getTrustBadgeMeta = (score) => {
+        if (score >= 85) return { label: 'Elite Vibe Trust', color: '#1ed760', bg: 'rgba(30, 215, 96, 0.14)', border: 'rgba(30, 215, 96, 0.4)' };
+        if (score >= 70) return { label: 'High Vibe Trust', color: '#ff85a2', bg: 'rgba(255, 46, 147, 0.14)', border: 'rgba(255, 46, 147, 0.4)' };
+        if (score >= 50) return { label: 'Rising Vibe Trust', color: '#f8c471', bg: 'rgba(245, 176, 65, 0.14)', border: 'rgba(245, 176, 65, 0.4)' };
+        return { label: 'Low Vibe Trust', color: '#a1a1aa', bg: 'rgba(255, 255, 255, 0.08)', border: 'rgba(255, 255, 255, 0.2)' };
+    };
 
     const handleFileChange = async (e) => {
         const file = e.target.files?.[0];
@@ -499,6 +600,8 @@ function Profile() {
     };
 
     const activeTheme = CARD_THEMES[selectedTheme];
+    const vibeTrustScore = getVibeTrustScore(userData?.averageScores);
+    const trustMeta = getTrustBadgeMeta(vibeTrustScore);
 
     const glassCardStyle = {
         background: 'rgba(10, 10, 18, 0.72)',
@@ -509,6 +612,13 @@ function Profile() {
         padding: '24px',
         boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.14)'
     };
+
+    const activeConnectionsList =
+        connectionsModalTab === 'followers'
+            ? connectionsData.followers
+            : connectionsModalTab === 'following'
+                ? connectionsData.following
+                : connectionsData.friends;
 
     return (
         <div style={{
@@ -537,6 +647,11 @@ function Profile() {
         .poll-btn:hover {
           transform: translateY(-2px);
           border-color: #ff2e93 !important;
+        }
+        .conn-row:hover {
+          background: rgba(255, 46, 147, 0.12) !important;
+          border-color: rgba(255, 46, 147, 0.45) !important;
+          transform: translateY(-1px);
         }
       `}</style>
 
@@ -621,6 +736,141 @@ function Profile() {
                 </button>
             </div>
 
+            {/* 👥 FOLLOWERS / FOLLOWING / FRIENDS MODAL (CLICKABLE TO NAVIGATE) */}
+            {connectionsModalTab && (
+                <div
+                    onClick={() => setConnectionsModalTab(null)}
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 998,
+                        background: 'rgba(4, 4, 8, 0.86)',
+                        backdropFilter: 'blur(14px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '16px'
+                    }}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            width: '100%',
+                            maxWidth: '420px',
+                            maxHeight: '78vh',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            ...glassCardStyle,
+                            padding: '20px'
+                        }}
+                    >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                            <span style={{ fontSize: '15px', fontWeight: '900', letterSpacing: '0.4px' }}>
+                                @{username} • Network
+                            </span>
+                            <button
+                                onClick={() => setConnectionsModalTab(null)}
+                                style={{
+                                    background: 'rgba(255,255,255,0.08)',
+                                    border: '1px solid rgba(255,255,255,0.16)',
+                                    color: '#fff',
+                                    borderRadius: '999px',
+                                    padding: '5px 11px',
+                                    fontSize: '11px',
+                                    fontWeight: '800',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        {/* Tabs */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', marginBottom: '14px' }}>
+                            {[
+                                { key: 'followers', label: `Followers (${followersList.length})` },
+                                { key: 'following', label: `Following (${followingList.length})` },
+                                { key: 'friends', label: `Friends (${friendsList.length})` }
+                            ].map((t) => (
+                                <button
+                                    key={t.key}
+                                    onClick={() => setConnectionsModalTab(t.key)}
+                                    style={{
+                                        padding: '9px 6px',
+                                        borderRadius: '12px',
+                                        border: connectionsModalTab === t.key ? '1px solid #ff2e93' : '1px solid rgba(255,255,255,0.12)',
+                                        background: connectionsModalTab === t.key ? 'rgba(255, 46, 147, 0.2)' : 'rgba(255,255,255,0.03)',
+                                        color: connectionsModalTab === t.key ? '#fff' : '#a1a1aa',
+                                        fontSize: '11px',
+                                        fontWeight: '800',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    {t.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* User List */}
+                        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '2px' }}>
+                            {connectionsLoading ? (
+                                <div style={{ textAlign: 'center', padding: '28px 0', color: '#a1a1aa', fontSize: '13px' }}>
+                                    Loading profiles...
+                                </div>
+                            ) : activeConnectionsList.length > 0 ? (
+                                activeConnectionsList.map((person) => (
+                                    <div
+                                        key={person.username}
+                                        className="conn-row"
+                                        onClick={() => {
+                                            setConnectionsModalTab(null);
+                                            navigate(`/${person.username}`);
+                                        }}
+                                        style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            padding: '10px 12px',
+                                            borderRadius: '14px',
+                                            background: 'rgba(255,255,255,0.04)',
+                                            border: '1px solid rgba(255,255,255,0.09)',
+                                            cursor: 'pointer',
+                                            transition: 'all 0.2s ease'
+                                        }}
+                                    >
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                            <img
+                                                src={person.profilePic || 'https://via.placeholder.com/80'}
+                                                alt={person.name}
+                                                style={{
+                                                    width: '40px',
+                                                    height: '40px',
+                                                    borderRadius: '50%',
+                                                    objectFit: 'cover',
+                                                    border: '1.5px solid rgba(255, 46, 147, 0.6)'
+                                                }}
+                                            />
+                                            <div style={{ textAlign: 'left' }}>
+                                                <div style={{ fontSize: '13px', fontWeight: '800', color: '#fff' }}>{person.name}</div>
+                                                <div style={{ fontSize: '11px', color: '#a1a1aa' }}>@{person.username}</div>
+                                            </div>
+                                        </div>
+
+                                        <span style={{ fontSize: '11px', fontWeight: '800', color: '#ff85a2' }}>
+                                            Visit →
+                                        </span>
+                                    </div>
+                                ))
+                            ) : (
+                                <div style={{ textAlign: 'center', padding: '28px 10px', color: '#a1a1aa', fontSize: '13px' }}>
+                                    No {connectionsModalTab} here yet.
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* 📸 9:16 IG STORY REPLY MODAL */}
             {storyModalData && (
                 <div
@@ -704,7 +954,7 @@ function Profile() {
                                             background: activeTheme.tagBg,
                                             color: activeTheme.tagColor
                                         }}>
-                                            {storyModalData.type === 'message' ? 'SECRET HYPE 💌' : 'VIBE REPORT 📈'}
+                                            {storyModalData.type === 'message' ? 'SECRET HYPE 💌' : `TRUST ${vibeTrustScore}% 🛡️`}
                                         </span>
                                     </div>
 
@@ -756,10 +1006,10 @@ function Profile() {
                                             </h1>
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                                 <div style={{ padding: '10px', borderRadius: '12px', background: 'rgba(255,255,255,0.06)', fontSize: '12px', fontWeight: '700' }}>
-                                                    💚 Top Green Flag: {getTopPoll('q1')}
+                                                    🛡️ Vibe Trust Score: {vibeTrustScore}%
                                                 </div>
                                                 <div style={{ padding: '10px', borderRadius: '12px', background: 'rgba(255,255,255,0.06)', fontSize: '12px', fontWeight: '700' }}>
-                                                    ✨ Best Quality: {getTopPoll('q2')}
+                                                    💚 Top Green Flag: {getTopPoll('q1')}
                                                 </div>
                                             </div>
                                         </div>
@@ -858,7 +1108,7 @@ function Profile() {
             {!loading && userData && userData.user && (
                 <div className="vibe-panel" style={{ position: 'relative', zIndex: 10, width: '100%', maxWidth: '600px', display: 'flex', flexDirection: 'column', gap: '18px', margin: '0 auto' }}>
 
-                    {/* 1. HEADER CARD + DP UPLOAD */}
+                    {/* 1. HEADER CARD + DP UPLOAD + FOLLOWERS/FRIENDS + VIBE TRUST SCORE */}
                     <div style={{ ...glassCardStyle, textAlign: 'center', position: 'relative' }}>
                         <input
                             ref={fileInputRef}
@@ -922,7 +1172,105 @@ function Profile() {
                             @{userData.user.username}
                         </p>
 
+                        {/* 👥 CLICKABLE FOLLOWERS / FOLLOWING / FRIENDS BAR */}
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr 1fr',
+                            gap: '8px',
+                            marginBottom: '14px',
+                            background: 'rgba(255, 255, 255, 0.03)',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            borderRadius: '16px',
+                            padding: '10px 8px'
+                        }}>
+                            <div
+                                onClick={() => openConnectionsModal('followers')}
+                                style={{ cursor: 'pointer', padding: '4px', borderRadius: '10px' }}
+                            >
+                                <div style={{ fontSize: '16px', fontWeight: '900', color: '#fff' }}>{followersList.length}</div>
+                                <div style={{ fontSize: '11px', color: '#a1a1aa', fontWeight: '700' }}>Followers</div>
+                            </div>
+
+                            <div
+                                onClick={() => openConnectionsModal('following')}
+                                style={{
+                                    cursor: 'pointer',
+                                    padding: '4px',
+                                    borderLeft: '1px solid rgba(255,255,255,0.08)',
+                                    borderRight: '1px solid rgba(255,255,255,0.08)'
+                                }}
+                            >
+                                <div style={{ fontSize: '16px', fontWeight: '900', color: '#fff' }}>{followingList.length}</div>
+                                <div style={{ fontSize: '11px', color: '#a1a1aa', fontWeight: '700' }}>Following</div>
+                            </div>
+
+                            <div
+                                onClick={() => openConnectionsModal('friends')}
+                                style={{ cursor: 'pointer', padding: '4px', borderRadius: '10px' }}
+                            >
+                                <div style={{ fontSize: '16px', fontWeight: '900', color: '#ff85a2' }}>{friendsList.length}</div>
+                                <div style={{ fontSize: '11px', color: '#a1a1aa', fontWeight: '700' }}>Friends 🤝</div>
+                            </div>
+                        </div>
+
+                        {/* 🛡️ OVERALL VIBE TRUST SCORE PILL */}
+                        <div style={{
+                            background: trustMeta.bg,
+                            border: `1px solid ${trustMeta.border}`,
+                            borderRadius: '16px',
+                            padding: '10px 14px',
+                            marginBottom: '14px'
+                        }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                                <span style={{ fontSize: '11px', fontWeight: '800', color: trustMeta.color, letterSpacing: '0.5px' }}>
+                                    🛡️ {trustMeta.label}
+                                </span>
+                                <span style={{ fontSize: '13px', fontWeight: '900', color: '#fff' }}>
+                                    {vibeTrustScore}%
+                                </span>
+                            </div>
+                            <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '999px', overflow: 'hidden' }}>
+                                <div style={{
+                                    width: `${vibeTrustScore}%`,
+                                    height: '100%',
+                                    background: 'linear-gradient(90deg, #ff2e93, #1ed760)',
+                                    boxShadow: '0 0 12px rgba(255, 46, 147, 0.5)'
+                                }} />
+                            </div>
+                        </div>
+
+                        {/* ACTION PILLS: FOLLOW / FRIENDS + VIBE TITLE + 9:16 CARD */}
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            {!isOwner && (
+                                <button
+                                    onClick={handleFollowToggle}
+                                    disabled={followLoading}
+                                    style={{
+                                        padding: '8px 18px',
+                                        background: isFollowingTarget
+                                            ? 'rgba(255, 255, 255, 0.1)'
+                                            : 'linear-gradient(45deg, #f09433, #bc1888)',
+                                        border: isFollowingTarget
+                                            ? '1px solid rgba(255, 255, 255, 0.25)'
+                                            : 'none',
+                                        borderRadius: '999px',
+                                        fontSize: '12px',
+                                        fontWeight: '800',
+                                        color: '#fff',
+                                        cursor: 'pointer',
+                                        boxShadow: isFollowingTarget ? 'none' : '0 6px 20px rgba(188, 24, 136, 0.4)'
+                                    }}
+                                >
+                                    {followLoading
+                                        ? '...'
+                                        : isMutualFriend
+                                            ? 'Friends 🤝'
+                                            : isFollowingTarget
+                                                ? 'Following ✓'
+                                                : '+ Follow'}
+                                </button>
+                            )}
+
                             <span style={{
                                 padding: '7px 14px',
                                 background: 'rgba(255, 46, 147, 0.14)',
