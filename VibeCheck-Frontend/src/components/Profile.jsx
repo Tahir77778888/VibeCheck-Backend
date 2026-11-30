@@ -160,6 +160,13 @@ function Profile() {
     const [dpPreview, setDpPreview] = useState('');
     const [dpStatus, setDpStatus] = useState('');
 
+    // Notification States
+    const [toastMsg, setToastMsg] = useState('');
+    const [unreadCount, setUnreadCount] = useState(0);
+    const [notifEnabled, setNotifEnabled] = useState(
+        typeof Notification !== 'undefined' && Notification.permission === 'granted'
+    );
+
     // Custom Q&A States
     const [customAnswer, setCustomAnswer] = useState('');
     const [isEditingQ, setIsEditingQ] = useState(false);
@@ -174,6 +181,7 @@ function Profile() {
 
     const fileInputRef = useRef(null);
     const storyCardRef = useRef(null);
+    const prevRatingsCountRef = useRef(null);
     const accent = '#ff2e93';
 
     const loggedInUser = localStorage.getItem('vibe_username') || localStorage.getItem('username');
@@ -192,9 +200,27 @@ function Profile() {
         { id: 'q10', title: 'Needs Right Now? 🔋', options: ['A Hug', 'Coffee', 'Sleep', '10 Crore Rupees'] }
     ];
 
-    useEffect(() => {
-        fetchProfile();
-    }, [username]);
+    const triggerToastAndAlert = (title, body) => {
+        setToastMsg(`${title} — ${body}`);
+        setTimeout(() => setToastMsg(''), 4000);
+
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+                new Notification(title, { body });
+            } catch (e) {
+                console.log(e);
+            }
+        }
+    };
+
+    const handleEnableNotifications = async () => {
+        if (typeof Notification === 'undefined') return;
+        const permission = await Notification.requestPermission();
+        setNotifEnabled(permission === 'granted');
+        if (permission === 'granted') {
+            triggerToastAndAlert('VibeCheck Alerts On 🔔', 'Naye hypes aate hi alert milega!');
+        }
+    };
 
     const fetchProfile = () => {
         const cleanUsername = username.replace('@', '');
@@ -211,8 +237,26 @@ function Profile() {
             .get(`https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanUsername}`)
             .then((response) => {
                 if (response.data && response.data.user) {
+                    const incomingRatings = response.data.ratings || [];
+
+                    if (
+                        prevRatingsCountRef.current !== null &&
+                        incomingRatings.length > prevRatingsCountRef.current
+                    ) {
+                        const diff = incomingRatings.length - prevRatingsCountRef.current;
+                        const latest = incomingRatings[0];
+                        setUnreadCount((c) => c + diff);
+                        triggerToastAndAlert(
+                            `Naya Vibe Hype (${diff}) 💌`,
+                            latest?.comment ? `"${latest.comment}"` : 'Kisi ne tumhari vibe check ki!'
+                        );
+                    }
+
+                    prevRatingsCountRef.current = incomingRatings.length;
                     setUserData(response.data);
-                    setNewQuestion(response.data.user.customQuestion || 'Farewell mein mujhe kya pehenna chahiye?');
+                    setNewQuestion(
+                        response.data.user.customQuestion || 'Farewell mein mujhe kya pehenna chahiye?'
+                    );
                     setNotFound(false);
                 } else {
                     setNotFound(true);
@@ -225,6 +269,45 @@ function Profile() {
                 setLoading(false);
             });
     };
+
+    useEffect(() => {
+        prevRatingsCountRef.current = null;
+        setUnreadCount(0);
+        fetchProfile();
+    }, [username]);
+
+    // Live 20s Polling for Incoming Hypes
+    useEffect(() => {
+        if (!username) return;
+        const cleanUsername = username.replace('@', '');
+
+        const interval = setInterval(() => {
+            axios
+                .get(`https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanUsername}`)
+                .then((res) => {
+                    if (!res.data?.ratings) return;
+                    const incoming = res.data.ratings;
+                    if (
+                        prevRatingsCountRef.current !== null &&
+                        incoming.length > prevRatingsCountRef.current
+                    ) {
+                        const diff = incoming.length - prevRatingsCountRef.current;
+                        const latest = incoming[0];
+                        setUnreadCount((c) => c + diff);
+                        setUserData(res.data);
+                        triggerToastAndAlert(
+                            `Naya Vibe Hype (${diff}) 💌`,
+                            latest?.comment ? `"${latest.comment}"` : 'Naya message aaya hai!'
+                        );
+                    }
+                    prevRatingsCountRef.current = incoming.length;
+                })
+                .catch(() => { });
+        }, 20000);
+
+        return () => clearInterval(interval);
+    }, [username]);
+
     const handleFileChange = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -301,9 +384,6 @@ function Profile() {
             setTimeout(() => setDpStatus(''), 3500);
         }
     };
-
-
-
 
     const submitVibeCheck = async () => {
         if (submitting) return;
@@ -462,6 +542,35 @@ function Profile() {
 
             {/* 🌌 3D HORIZON CANVAS */}
             <ProfileBackdrop3D color={accent} />
+
+            {/* 🔔 LIVE TOAST NOTIFICATION */}
+            {toastMsg && (
+                <div
+                    onClick={() => {
+                        setToastMsg('');
+                        setUnreadCount(0);
+                    }}
+                    style={{
+                        position: 'fixed',
+                        top: '66px',
+                        right: '16px',
+                        zIndex: 1000,
+                        maxWidth: '320px',
+                        padding: '12px 16px',
+                        borderRadius: '16px',
+                        background: 'rgba(15, 15, 26, 0.92)',
+                        border: '1px solid #ff2e93',
+                        boxShadow: '0 10px 30px rgba(255, 46, 147, 0.35)',
+                        backdropFilter: 'blur(12px)',
+                        color: '#fff',
+                        fontSize: '12px',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                    }}
+                >
+                    🔔 {toastMsg}
+                </div>
+            )}
 
             {/* 🛸 FLOATING TOP HUD BAR */}
             <div style={{
@@ -1167,18 +1276,42 @@ function Profile() {
                         </div>
                     )}
 
-                    {/* 6. SECRET INBOX + 9:16 IG STORY REPLY CARDS */}
+                    {/* 6. SECRET INBOX + NOTIFICATIONS + 9:16 IG STORY REPLY CARDS */}
                     <div style={glassCardStyle}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px', flexWrap: 'wrap' }}>
                             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800' }}>Secret Inbox 🤫</h3>
-                            <span style={{ fontSize: '11px', color: '#a1a1aa' }}>Tap 📸 to reply on IG</span>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                {isOwner && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setUnreadCount(0);
+                                            if (!notifEnabled) handleEnableNotifications();
+                                        }}
+                                        style={{
+                                            padding: '5px 11px',
+                                            borderRadius: '999px',
+                                            background: unreadCount > 0 ? 'rgba(255, 46, 147, 0.22)' : 'rgba(255,255,255,0.07)',
+                                            border: '1px solid rgba(255, 46, 147, 0.45)',
+                                            color: '#ff85a2',
+                                            fontSize: '11px',
+                                            fontWeight: '800',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        🔔 {unreadCount > 0 ? `${unreadCount} New` : notifEnabled ? 'Alerts On' : 'Enable Alerts'}
+                                    </button>
+                                )}
+                                <span style={{ fontSize: '11px', color: '#a1a1aa' }}>Tap 📸 to reply on IG</span>
+                            </div>
                         </div>
 
                         {userData.ratings && userData.ratings.length > 0 ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                                {userData.ratings.slice().reverse().map((r, i) => (
+                                {userData.ratings.map((r, i) => (
                                     <div
-                                        key={i}
+                                        key={r._id || i}
                                         style={{
                                             background: 'rgba(255,255,255,0.03)',
                                             padding: '16px',
