@@ -489,15 +489,35 @@ function Profile() {
     const submitVibeCheck = async () => {
         if (submitting) return;
         setSubmitting(true);
+
+        const cleanTarget = username.replace('@', '').trim().toLowerCase();
+        const cleanAnswer = customAnswer.trim();
+        const amaQuestionText =
+            userData?.user?.customQuestion || 'Farewell mein mujhe kya pehenna chahiye?';
+
         try {
             await axios.post('https://vibecheck-backend-n4yi.onrender.com/api/ratings/submit', {
-                username: username,
+                username: cleanTarget,
                 scores: ratings,
                 comment: userComment || 'Sending good vibes! ✨',
                 polls: polls,
-                customAnswer: customAnswer,
+                customAnswer: cleanAnswer,
                 senderName: isAnonymous ? 'Anonymous' : (senderName || 'A Friend')
             });
+
+            // Agar AMA answer likha hai aur sender logged in hai, toh Messenger mein bhi bhej do
+            if (cleanAnswer && loggedInUser && loggedInUser.toLowerCase() !== cleanTarget) {
+                const dmPayloadText = `🎙️ AMA Reply ("${amaQuestionText}"): "${cleanAnswer}"`;
+                try {
+                    await axios.post('https://vibecheck-backend-n4yi.onrender.com/api/messages/send', {
+                        sender: loggedInUser.toLowerCase(),
+                        receiver: cleanTarget,
+                        text: dmPayloadText
+                    });
+                } catch (dmErr) {
+                    console.error('AMA to DM forward failed:', dmErr);
+                }
+            }
 
             setSentBanner(true);
             setTimeout(() => setSentBanner(false), 4500);
@@ -733,6 +753,22 @@ function Profile() {
                     }}
                 >
                     {linkCopied ? 'Link Copied! 📋' : 'Share Link 🔗'}
+                </button>
+                <button
+                    onClick={() => navigate('/messages')}
+                    style={{
+                        padding: '8px 14px',
+                        borderRadius: '999px',
+                        background: 'rgba(255, 255, 255, 0.07)',
+                        border: '1px solid rgba(255, 255, 255, 0.16)',
+                        color: '#fff',
+                        fontSize: '12px',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        backdropFilter: 'blur(10px)'
+                    }}
+                >
+                    DMs 💬
                 </button>
             </div>
 
@@ -1241,6 +1277,23 @@ function Profile() {
 
                         {/* ACTION PILLS: FOLLOW / FRIENDS + VIBE TITLE + 9:16 CARD */}
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            {!isOwner && (
+                                <button
+                                    onClick={() => navigate(`/messages/${username}`)}
+                                    style={{
+                                        padding: '8px 16px',
+                                        background: 'rgba(255, 255, 255, 0.08)',
+                                        border: '1px solid rgba(255, 255, 255, 0.2)',
+                                        borderRadius: '999px',
+                                        fontSize: '12px',
+                                        fontWeight: '800',
+                                        color: '#fff',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    Message 💬
+                                </button>
+                            )}
                             {!isOwner && (
                                 <button
                                     onClick={handleFollowToggle}

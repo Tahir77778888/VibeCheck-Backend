@@ -4,6 +4,7 @@ import Home from './components/Home';
 import Dashboard from './components/Dashboard';
 
 const Profile = lazy(() => import('./components/Profile'));
+const Messages = lazy(() => import('./components/Messages'));
 
 const RouteLoader = () => (
   <div
@@ -115,6 +116,8 @@ function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/messages" element={<Messages />} />
+          <Route path="/messages/:targetUsername" element={<Messages />} />
           <Route path="/:username" element={<Profile />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
