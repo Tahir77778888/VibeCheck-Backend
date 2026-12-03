@@ -120,6 +120,8 @@ function App() {
           <Route path="/messages/:targetUsername" element={<Messages />} />
           <Route path="/:username" element={<Profile />} />
           <Route path="*" element={<NotFoundPage />} />
+          <Route path="/profile/:username" element={<Profile />} />
+
         </Routes>
       </Suspense>
     </Router>
