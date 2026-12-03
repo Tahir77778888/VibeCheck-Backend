@@ -20,6 +20,8 @@ function Messages() {
     const activePartner = (rawTarget || '').replace('@', '').trim().toLowerCase();
 
     const [conversations, setConversations] = useState([]);
+    const [friendsList, setFriendsList] = useState([]);
+    const [leftTab, setLeftTab] = useState('chats'); // 'chats' | 'friends'
     const [messages, setMessages] = useState([]);
     const [partnerInfo, setPartnerInfo] = useState(null);
     const [draftText, setDraftText] = useState('');
@@ -50,6 +52,20 @@ function Messages() {
         }
     };
 
+    const fetchFriends = async () => {
+        if (!loggedInUser) return;
+        try {
+            const res = await axios.get(`${API_BASE}/users/${loggedInUser}/connections`);
+            const mutual = res.data.friends || [];
+            const following = res.data.following || [];
+            // Mutual friends priority, baaki following bhi fallback mein taaki khali na lage
+            const combined = mutual.length > 0 ? mutual : following;
+            setFriendsList(combined);
+        } catch (err) {
+            console.error('Friends fetch error:', err);
+        }
+    };
+
     const fetchThread = async (partner, scroll = false) => {
         if (!loggedInUser || !partner) return;
         try {
@@ -66,6 +82,7 @@ function Messages() {
 
     useEffect(() => {
         fetchInbox();
+        fetchFriends();
     }, [loggedInUser]);
 
     useEffect(() => {
@@ -82,6 +99,7 @@ function Messages() {
         if (!loggedInUser) return;
         const interval = setInterval(() => {
             fetchInbox();
+            fetchFriends();
             if (activePartner) {
                 fetchThread(activePartner, false);
             }
@@ -98,7 +116,6 @@ function Messages() {
         setSending(true);
         setDraftText('');
 
-        // Optimistic UI bubble
         const tempMsg = {
             _id: `temp-${Date.now()}`,
             sender: loggedInUser,
@@ -130,10 +147,18 @@ function Messages() {
         return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     };
 
+    const q = searchQuery.trim().toLowerCase();
+
     const filteredConversations = conversations.filter(
         (c) =>
-            c.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            c.username?.toLowerCase().includes(searchQuery.toLowerCase())
+            c.name?.toLowerCase().includes(q) ||
+            c.username?.toLowerCase().includes(q)
+    );
+
+    const filteredFriends = friendsList.filter(
+        (f) =>
+            f.name?.toLowerCase().includes(q) ||
+            f.username?.toLowerCase().includes(q)
     );
 
     if (!loggedInUser) {
@@ -202,7 +227,7 @@ function Messages() {
                 boxShadow: '0 24px 60px rgba(0, 0, 0, 0.7)'
             }}>
 
-                {/* LEFT PANEL: INBOX LIST */}
+                {/* LEFT PANEL: INBOX & FRIENDS LIST */}
                 <div style={{
                     display: isMobile && activePartner ? 'none' : 'flex',
                     flexDirection: 'column',
@@ -210,9 +235,9 @@ function Messages() {
                     height: '100%',
                     overflow: 'hidden'
                 }}>
-                    {/* Inbox Header */}
+                    {/* Header */}
                     <div style={{
-                        padding: '18px 16px 12px 16px',
+                        padding: '16px 16px 12px 16px',
                         borderBottom: '1px solid rgba(255, 255, 255, 0.08)'
                     }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -239,9 +264,101 @@ function Messages() {
                             </span>
                         </div>
 
+                        {/* Quick Friends Strip */}
+                        {friendsList.length > 0 && (
+                            <div style={{ marginBottom: '12px' }}>
+                                <div style={{ fontSize: '10px', fontWeight: '800', color: '#ff85a2', letterSpacing: '0.8px', marginBottom: '8px', textTransform: 'uppercase' }}>
+                                    Friends 🤝
+                                </div>
+                                <div style={{
+                                    display: 'flex',
+                                    gap: '10px',
+                                    overflowX: 'auto',
+                                    paddingBottom: '4px'
+                                }}>
+                                    {friendsList.map((f) => {
+                                        const isSelected = f.username?.toLowerCase() === activePartner;
+                                        return (
+                                            <div
+                                                key={f.username}
+                                                onClick={() => navigate(`/messages/${f.username}`)}
+                                                style={{
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    alignItems: 'center',
+                                                    gap: '4px',
+                                                    cursor: 'pointer',
+                                                    minWidth: '54px'
+                                                }}
+                                            >
+                                                <img
+                                                    src={f.profilePic || 'https://via.placeholder.com/80'}
+                                                    alt={f.name}
+                                                    style={{
+                                                        width: '42px',
+                                                        height: '42px',
+                                                        borderRadius: '50%',
+                                                        objectFit: 'cover',
+                                                        border: isSelected ? '2px solid #1ed760' : '2px solid #ff2e93'
+                                                    }}
+                                                />
+                                                <span style={{
+                                                    fontSize: '10px',
+                                                    fontWeight: '700',
+                                                    color: isSelected ? '#1ed760' : '#e4e4e7',
+                                                    maxWidth: '58px',
+                                                    whiteSpace: 'nowrap',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis'
+                                                }}>
+                                                    {f.name?.split(' ')[0] || f.username}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Chats vs Friends Tab Switch */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '10px' }}>
+                            <button
+                                type="button"
+                                onClick={() => setLeftTab('chats')}
+                                style={{
+                                    padding: '7px 8px',
+                                    borderRadius: '10px',
+                                    border: leftTab === 'chats' ? '1px solid #ff2e93' : '1px solid rgba(255,255,255,0.1)',
+                                    background: leftTab === 'chats' ? 'rgba(255,46,147,0.18)' : 'rgba(255,255,255,0.03)',
+                                    color: leftTab === 'chats' ? '#fff' : '#a1a1aa',
+                                    fontSize: '11px',
+                                    fontWeight: '800',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Chats ({conversations.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setLeftTab('friends')}
+                                style={{
+                                    padding: '7px 8px',
+                                    borderRadius: '10px',
+                                    border: leftTab === 'friends' ? '1px solid #ff2e93' : '1px solid rgba(255,255,255,0.1)',
+                                    background: leftTab === 'friends' ? 'rgba(255,46,147,0.18)' : 'rgba(255,255,255,0.03)',
+                                    color: leftTab === 'friends' ? '#fff' : '#a1a1aa',
+                                    fontSize: '11px',
+                                    fontWeight: '800',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Friends ({friendsList.length})
+                            </button>
+                        </div>
+
                         <input
                             type="text"
-                            placeholder="Search chats..."
+                            placeholder={leftTab === 'chats' ? 'Search chats...' : 'Search friends...'}
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             style={{
@@ -257,24 +374,98 @@ function Messages() {
                         />
                     </div>
 
-                    {/* Conversations List */}
+                    {/* List Body */}
                     <div style={{ flex: 1, overflowY: 'auto', padding: '10px' }}>
-                        {loadingInbox ? (
-                            <div style={{ textAlign: 'center', padding: '30px 10px', color: '#a1a1aa', fontSize: '13px' }}>
-                                Loading chats...
-                            </div>
-                        ) : filteredConversations.length > 0 ? (
-                            filteredConversations.map((c) => {
-                                const isSelected = c.username === activePartner;
+                        {leftTab === 'chats' ? (
+                            loadingInbox ? (
+                                <div style={{ textAlign: 'center', padding: '30px 10px', color: '#a1a1aa', fontSize: '13px' }}>
+                                    Loading chats...
+                                </div>
+                            ) : filteredConversations.length > 0 ? (
+                                filteredConversations.map((c) => {
+                                    const isSelected = c.username === activePartner;
+                                    return (
+                                        <div
+                                            key={c.username}
+                                            onClick={() => navigate(`/messages/${c.username}`)}
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '11px',
+                                                padding: '11px 12px',
+                                                borderRadius: '16px',
+                                                marginBottom: '6px',
+                                                cursor: 'pointer',
+                                                background: isSelected
+                                                    ? 'rgba(255, 46, 147, 0.16)'
+                                                    : 'rgba(255, 255, 255, 0.02)',
+                                                border: isSelected
+                                                    ? '1px solid rgba(255, 46, 147, 0.45)'
+                                                    : '1px solid transparent'
+                                            }}
+                                        >
+                                            <img
+                                                src={c.profilePic || 'https://via.placeholder.com/80'}
+                                                alt={c.name}
+                                                style={{
+                                                    width: '44px',
+                                                    height: '44px',
+                                                    borderRadius: '50%',
+                                                    objectFit: 'cover',
+                                                    border: '1.5px solid rgba(255, 46, 147, 0.5)'
+                                                }}
+                                            />
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '13px', fontWeight: '800', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                        {c.name}
+                                                    </span>
+                                                    {c.unreadCount > 0 && (
+                                                        <span style={{
+                                                            background: '#ff2e93',
+                                                            color: '#fff',
+                                                            fontSize: '10px',
+                                                            fontWeight: '900',
+                                                            padding: '2px 7px',
+                                                            borderRadius: '999px'
+                                                        }}>
+                                                            {c.unreadCount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div style={{
+                                                    fontSize: '12px',
+                                                    color: c.unreadCount > 0 ? '#fff' : '#a1a1aa',
+                                                    fontWeight: c.unreadCount > 0 ? '700' : '400',
+                                                    whiteSpace: 'nowrap',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    marginTop: '2px'
+                                                }}>
+                                                    {c.isLastFromMe ? `You: ${c.lastMessage}` : c.lastMessage}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                <div style={{ textAlign: 'center', padding: '32px 14px', color: '#a1a1aa', fontSize: '13px' }}>
+                                    Abhi koi DM nahi hai. <b>Friends</b> tab se kisi friend par click karke chat shuru karo!
+                                </div>
+                            )
+                        ) : filteredFriends.length > 0 ? (
+                            filteredFriends.map((f) => {
+                                const isSelected = f.username?.toLowerCase() === activePartner;
                                 return (
                                     <div
-                                        key={c.username}
-                                        onClick={() => navigate(`/messages/${c.username}`)}
+                                        key={f.username}
+                                        onClick={() => navigate(`/messages/${f.username}`)}
                                         style={{
                                             display: 'flex',
                                             alignItems: 'center',
-                                            gap: '11px',
-                                            padding: '11px 12px',
+                                            justifyContent: 'space-between',
+                                            gap: '10px',
+                                            padding: '10px 12px',
                                             borderRadius: '16px',
                                             marginBottom: '6px',
                                             cursor: 'pointer',
@@ -283,56 +474,37 @@ function Messages() {
                                                 : 'rgba(255, 255, 255, 0.02)',
                                             border: isSelected
                                                 ? '1px solid rgba(255, 46, 147, 0.45)'
-                                                : '1px solid transparent'
+                                                : '1px solid rgba(255, 255, 255, 0.06)'
                                         }}
                                     >
-                                        <img
-                                            src={c.profilePic || 'https://via.placeholder.com/80'}
-                                            alt={c.name}
-                                            style={{
-                                                width: '44px',
-                                                height: '44px',
-                                                borderRadius: '50%',
-                                                objectFit: 'cover',
-                                                border: '1.5px solid rgba(255, 46, 147, 0.5)'
-                                            }}
-                                        />
-                                        <div style={{ flex: 1, minWidth: 0 }}>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                <span style={{ fontSize: '13px', fontWeight: '800', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                    {c.name}
-                                                </span>
-                                                {c.unreadCount > 0 && (
-                                                    <span style={{
-                                                        background: '#ff2e93',
-                                                        color: '#fff',
-                                                        fontSize: '10px',
-                                                        fontWeight: '900',
-                                                        padding: '2px 7px',
-                                                        borderRadius: '999px'
-                                                    }}>
-                                                        {c.unreadCount}
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div style={{
-                                                fontSize: '12px',
-                                                color: c.unreadCount > 0 ? '#fff' : '#a1a1aa',
-                                                fontWeight: c.unreadCount > 0 ? '700' : '400',
-                                                whiteSpace: 'nowrap',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                marginTop: '2px'
-                                            }}>
-                                                {c.isLastFromMe ? `You: ${c.lastMessage}` : c.lastMessage}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                                            <img
+                                                src={f.profilePic || 'https://via.placeholder.com/80'}
+                                                alt={f.name}
+                                                style={{
+                                                    width: '42px',
+                                                    height: '42px',
+                                                    borderRadius: '50%',
+                                                    objectFit: 'cover',
+                                                    border: '1.5px solid #ff2e93'
+                                                }}
+                                            />
+                                            <div style={{ minWidth: 0 }}>
+                                                <div style={{ fontSize: '13px', fontWeight: '800', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                    {f.name}
+                                                </div>
+                                                <div style={{ fontSize: '11px', color: '#a1a1aa' }}>@{f.username}</div>
                                             </div>
                                         </div>
+                                        <span style={{ fontSize: '11px', fontWeight: '800', color: '#ff85a2' }}>
+                                            Chat →
+                                        </span>
                                     </div>
                                 );
                             })
                         ) : (
-                            <div style={{ textAlign: 'center', padding: '36px 14px', color: '#a1a1aa', fontSize: '13px' }}>
-                                Abhi koi DM nahi hai. Kisi friend ki profile par ja kar <b>Message 💬</b> dabao!
+                            <div style={{ textAlign: 'center', padding: '32px 14px', color: '#a1a1aa', fontSize: '13px' }}>
+                                Abhi koi friend/following list mein nahi hai. Profiles par ja kar follow karo!
                             </div>
                         )}
                     </div>
@@ -539,7 +711,7 @@ function Messages() {
                             <div style={{ fontSize: '42px', marginBottom: '10px' }}>💌</div>
                             <h3 style={{ margin: '0 0 6px 0', fontSize: '18px' }}>Your Vibe Messages</h3>
                             <p style={{ color: '#a1a1aa', fontSize: '13px', margin: 0 }}>
-                                Left list se koi chat select karo ya kisi profile par <b>Message 💬</b> dabao.
+                                Left list ya <b>Friends</b> strip se kisi ko select karke chat shuru karo.
                             </p>
                         </div>
                     )}
