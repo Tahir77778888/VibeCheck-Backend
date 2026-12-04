@@ -3,11 +3,14 @@ const router = express.Router();
 const Message = require('../models/Message');
 const User = require('../models/User');
 
+const cleanHandle = (val = '') => String(val).replace(/^@/, '').trim().toLowerCase();
+const escapeRegex = (str = '') => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // 1. Send a DM: POST /api/messages/send
 router.post('/send', async (req, res) => {
     try {
-        const sender = (req.body.sender || '').replace(/^@/, '').trim().toLowerCase();
-        const receiver = (req.body.receiver || '').replace(/^@/, '').trim().toLowerCase();
+        const sender = cleanHandle(req.body.sender);
+        const receiver = cleanHandle(req.body.receiver);
         const text = (req.body.text || '').trim();
 
         if (!sender || !receiver || !text) {
@@ -15,6 +18,9 @@ router.post('/send', async (req, res) => {
         }
         if (sender === receiver) {
             return res.status(400).json({ message: 'Khud ko DM nahi bhej sakte.' });
+        }
+        if (text.length > 2000) {
+            return res.status(400).json({ message: 'Message 2000 characters se zyada nahi ho sakta.' });
         }
 
         const newMsg = new Message({ sender, receiver, text });
@@ -30,7 +36,7 @@ router.post('/send', async (req, res) => {
 // 2. Get Inbox / Recent Conversations: GET /api/messages/inbox/:username
 router.get('/inbox/:username', async (req, res) => {
     try {
-        const me = (req.params.username || '').replace(/^@/, '').trim().toLowerCase();
+        const me = cleanHandle(req.params.username);
         if (!me) return res.status(400).json({ message: 'Username required.' });
 
         const allMsgs = await Message.find({
@@ -52,12 +58,17 @@ router.get('/inbox/:username', async (req, res) => {
 
         const partnerUsernames = Array.from(convoMap.keys());
         const users = await User.find(
-            { username: { $in: partnerUsernames } },
+            {
+                username: {
+                    $in: partnerUsernames.map((u) => new RegExp(`^${escapeRegex(u)}$`, 'i'))
+                }
+            },
             'name username profilePic'
         );
+
         const userLookup = {};
         users.forEach((u) => {
-            userLookup[u.username.toLowerCase()] = u;
+            userLookup[cleanHandle(u.username)] = u;
         });
 
         const conversations = partnerUsernames.map((partner) => {
@@ -86,8 +97,12 @@ router.get('/inbox/:username', async (req, res) => {
 // 3. Get 1-on-1 Chat Thread & Mark Read: GET /api/messages/thread/:me/:other
 router.get('/thread/:me/:other', async (req, res) => {
     try {
-        const me = (req.params.me || '').replace(/^@/, '').trim().toLowerCase();
-        const other = (req.params.other || '').replace(/^@/, '').trim().toLowerCase();
+        const me = cleanHandle(req.params.me);
+        const other = cleanHandle(req.params.other);
+
+        if (!me || !other) {
+            return res.status(400).json({ message: 'Both usernames are required.' });
+        }
 
         await Message.updateMany(
             { sender: other, receiver: me, read: false },
@@ -101,7 +116,7 @@ router.get('/thread/:me/:other', async (req, res) => {
                     { sender: other, receiver: me }
                 ]
             }).sort({ createdAt: 1 }),
-            User.findOne({ username: other }, 'name username profilePic')
+            User.findOne({ username: new RegExp(`^${escapeRegex(other)}$`, 'i') }, 'name username profilePic')
         ]);
 
         return res.status(200).json({
