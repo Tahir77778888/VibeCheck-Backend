@@ -1,10 +1,13 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, useNavigate } from 'react-router-dom';
+import { GoogleOAuthProvider } from '@react-oauth/google';
 import Home from './components/Home';
 import Dashboard from './components/Dashboard';
 
 const Profile = lazy(() => import('./components/Profile'));
 const Messages = lazy(() => import('./components/Messages'));
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 const RouteLoader = () => (
   <div
@@ -111,20 +114,21 @@ const NotFoundPage = () => {
 
 function App() {
   return (
-    <Router>
-      <Suspense fallback={<RouteLoader />}>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/messages" element={<Messages />} />
-          <Route path="/messages/:targetUsername" element={<Messages />} />
-          <Route path="/:username" element={<Profile />} />
-          <Route path="*" element={<NotFoundPage />} />
-          <Route path="/profile/:username" element={<Profile />} />
-
-        </Routes>
-      </Suspense>
-    </Router>
+    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+      <Router>
+        <Suspense fallback={<RouteLoader />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/messages" element={<Messages />} />
+            <Route path="/messages/:targetUsername" element={<Messages />} />
+            <Route path="/profile/:username" element={<Profile />} />
+            <Route path="/:username" element={<Profile />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
+      </Router>
+    </GoogleOAuthProvider>
   );
 }
 
