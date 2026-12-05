@@ -3,6 +3,11 @@ import axios from 'axios';
 import { useParams, useNavigate } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 
+const API_BASE =
+    import.meta.env.VITE_BACKEND_URL || 'https://vibecheck-backend-n4yi.onrender.com';
+
+const cleanHandle = (val = '') => String(val).replace(/^@/, '').trim().toLowerCase();
+
 /* 🌌 3D PERSPECTIVE NEON HORIZON CANVAS */
 const ProfileBackdrop3D = ({ color = '#ff2e93' }) => {
     const canvasRef = useRef(null);
@@ -138,7 +143,8 @@ const CARD_THEMES = {
 function Profile() {
     const { username: rawUsername } = useParams();
     const navigate = useNavigate();
-    const username = rawUsername ? rawUsername.replace('@', '') : '';
+    const username = rawUsername ? rawUsername.replace(/^@/, '').trim() : '';
+    const normalizedTarget = cleanHandle(username);
 
     const [userData, setUserData] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -190,8 +196,10 @@ function Profile() {
     const prevRatingsCountRef = useRef(null);
     const accent = '#ff2e93';
 
-    const loggedInUser = (localStorage.getItem('vibe_username') || localStorage.getItem('username') || '').replace('@', '');
-    const isOwner = loggedInUser && loggedInUser.toLowerCase() === username.toLowerCase();
+    const loggedInUser = cleanHandle(
+        localStorage.getItem('vibe_username') || localStorage.getItem('username') || ''
+    );
+    const isOwner = !!loggedInUser && loggedInUser === normalizedTarget;
 
     const pollQuestions = [
         { id: 'q1', title: 'Sabse Bada Green Flag? 💚', options: ['Hype Person', 'Golden Heart', 'Good Listener', 'Always There'] },
@@ -229,8 +237,7 @@ function Profile() {
     };
 
     const fetchProfile = () => {
-        const cleanUsername = username.replace('@', '');
-        if (!cleanUsername) {
+        if (!normalizedTarget) {
             setLoading(false);
             setNotFound(true);
             return;
@@ -240,7 +247,7 @@ function Profile() {
         setNotFound(false);
 
         axios
-            .get(`https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanUsername}`)
+            .get(`${API_BASE}/api/users/${normalizedTarget}`)
             .then((response) => {
                 if (response.data && response.data.user) {
                     const incomingRatings = response.data.ratings || [];
@@ -281,16 +288,15 @@ function Profile() {
         setUnreadCount(0);
         setConnectionsModalTab(null);
         fetchProfile();
-    }, [username]);
+    }, [normalizedTarget]);
 
     // Live 20s Polling for Incoming Hypes
     useEffect(() => {
-        if (!username) return;
-        const cleanUsername = username.replace('@', '');
+        if (!normalizedTarget) return;
 
         const interval = setInterval(() => {
             axios
-                .get(`https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanUsername}`)
+                .get(`${API_BASE}/api/users/${normalizedTarget}`)
                 .then((res) => {
                     if (!res.data?.ratings) return;
                     const incoming = res.data.ratings;
@@ -313,20 +319,21 @@ function Profile() {
         }, 20000);
 
         return () => clearInterval(interval);
-    }, [username]);
+    }, [normalizedTarget]);
 
-    // Social Helpers
+    // Social Helpers (Case-insensitive)
     const followersList = userData?.user?.followers || [];
     const followingList = userData?.user?.following || [];
-    const friendsList = followersList.filter((u) => followingList.includes(u));
+    const followingSet = new Set(followingList.map((u) => cleanHandle(u)));
+    const friendsList = followersList.filter((u) => followingSet.has(cleanHandle(u)));
 
     const isFollowingTarget =
         !!loggedInUser &&
-        followersList.some((u) => u.toLowerCase() === loggedInUser.toLowerCase());
+        followersList.some((u) => cleanHandle(u) === loggedInUser);
 
     const isMutualFriend =
         isFollowingTarget &&
-        followingList.some((u) => u.toLowerCase() === loggedInUser.toLowerCase());
+        followingList.some((u) => cleanHandle(u) === loggedInUser);
 
     const handleFollowToggle = async () => {
         if (!loggedInUser) {
@@ -337,9 +344,8 @@ function Profile() {
 
         setFollowLoading(true);
         try {
-            const cleanTarget = username.replace('@', '');
             const res = await axios.post(
-                `https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanTarget}/follow`,
+                `${API_BASE}/api/users/${normalizedTarget}/follow`,
                 { currentUsername: loggedInUser }
             );
 
@@ -360,8 +366,8 @@ function Profile() {
                 res.data.isMutual
                     ? 'You are Friends now 🤝'
                     : res.data.isFollowing
-                        ? `Following @${cleanTarget} ✨`
-                        : `Unfollowed @${cleanTarget}`,
+                        ? `Following @${normalizedTarget} ✨`
+                        : `Unfollowed @${normalizedTarget}`,
                 res.data.isMutual ? 'Dono ek-dusre ko follow karte ho!' : 'Connection updated.'
             );
         } catch (err) {
@@ -376,9 +382,8 @@ function Profile() {
         setConnectionsModalTab(tab);
         setConnectionsLoading(true);
         try {
-            const cleanTarget = username.replace('@', '');
             const res = await axios.get(
-                `https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanTarget}/connections`
+                `${API_BASE}/api/users/${normalizedTarget}/connections`
             );
             setConnectionsData({
                 followers: res.data.followers || [],
@@ -392,7 +397,7 @@ function Profile() {
         }
     };
 
-    // Vibe Trust Score Calculation (Overall Trust + Vibe Index)
+    // Vibe Trust Score Calculation
     const getVibeTrustScore = (scores) => {
         if (!scores) return 50;
         const trust = Number(scores.trust ?? 50);
@@ -460,11 +465,10 @@ function Profile() {
             });
 
         try {
-            const cleanUsername = username.replace('@', '');
             const compressedBase64 = await compressToBase64(file);
 
             const res = await axios.post(
-                `https://vibecheck-backend-n4yi.onrender.com/api/users/${cleanUsername}/profile-pic`,
+                `${API_BASE}/api/users/${normalizedTarget}/profile-pic`,
                 { profilePic: compressedBase64 }
             );
 
@@ -490,14 +494,13 @@ function Profile() {
         if (submitting) return;
         setSubmitting(true);
 
-        const cleanTarget = username.replace('@', '').trim().toLowerCase();
         const cleanAnswer = customAnswer.trim();
         const amaQuestionText =
             userData?.user?.customQuestion || 'Farewell mein mujhe kya pehenna chahiye?';
 
         try {
-            await axios.post('https://vibecheck-backend-n4yi.onrender.com/api/ratings/submit', {
-                username: cleanTarget,
+            await axios.post(`${API_BASE}/api/ratings/submit`, {
+                username: normalizedTarget,
                 scores: ratings,
                 comment: userComment || 'Sending good vibes! ✨',
                 polls: polls,
@@ -505,13 +508,13 @@ function Profile() {
                 senderName: isAnonymous ? 'Anonymous' : (senderName || 'A Friend')
             });
 
-            // Agar AMA answer likha hai aur sender logged in hai, toh Messenger mein bhi bhej do
-            if (cleanAnswer && loggedInUser && loggedInUser.toLowerCase() !== cleanTarget) {
+            // Forward AMA answer to Messenger if logged in
+            if (cleanAnswer && loggedInUser && loggedInUser !== normalizedTarget) {
                 const dmPayloadText = `🎙️ AMA Reply ("${amaQuestionText}"): "${cleanAnswer}"`;
                 try {
-                    await axios.post('https://vibecheck-backend-n4yi.onrender.com/api/messages/send', {
-                        sender: loggedInUser.toLowerCase(),
-                        receiver: cleanTarget,
+                    await axios.post(`${API_BASE}/api/messages/send`, {
+                        sender: loggedInUser,
+                        receiver: normalizedTarget,
                         text: dmPayloadText
                     });
                 } catch (dmErr) {
@@ -538,7 +541,7 @@ function Profile() {
 
     const handleUpdateQuestion = async () => {
         try {
-            await axios.post(`https://vibecheck-backend-n4yi.onrender.com/api/users/${username}/update-question`, {
+            await axios.post(`${API_BASE}/api/users/${normalizedTarget}/update-question`, {
                 question: newQuestion
             });
             setIsEditingQ(false);
@@ -641,39 +644,41 @@ function Profile() {
                 : connectionsData.friends;
 
     return (
-        <div style={{
-            minHeight: '100vh',
-            color: '#fafafa',
-            fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-            position: 'relative',
-            padding: '76px 14px 48px 14px'
-        }}>
+        <div
+            style={{
+                minHeight: '100vh',
+                color: '#fafafa',
+                fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+                position: 'relative',
+                padding: '76px 14px 48px 14px'
+            }}
+        >
             <style>{`
-        @keyframes fadeSlide {
-          0% { opacity: 0; transform: translateY(14px); }
-          100% { opacity: 1; transform: translateY(0); }
-        }
-        .vibe-panel {
-          animation: fadeSlide 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        .poll-btn {
-          padding: 14px 12px;
-          border-radius: 14px;
-          cursor: pointer;
-          font-size: 13px;
-          font-weight: 700;
-          transition: all 0.2s ease;
-        }
-        .poll-btn:hover {
-          transform: translateY(-2px);
-          border-color: #ff2e93 !important;
-        }
-        .conn-row:hover {
-          background: rgba(255, 46, 147, 0.12) !important;
-          border-color: rgba(255, 46, 147, 0.45) !important;
-          transform: translateY(-1px);
-        }
-      `}</style>
+                @keyframes fadeSlide {
+                    0% { opacity: 0; transform: translateY(14px); }
+                    100% { opacity: 1; transform: translateY(0); }
+                }
+                .vibe-panel {
+                    animation: fadeSlide 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                .poll-btn {
+                    padding: 14px 12px;
+                    border-radius: 14px;
+                    cursor: pointer;
+                    font-size: 13px;
+                    font-weight: 700;
+                    transition: all 0.2s ease;
+                }
+                .poll-btn:hover {
+                    transform: translateY(-2px);
+                    border-color: #ff2e93 !important;
+                }
+                .conn-row:hover {
+                    background: rgba(255, 46, 147, 0.12) !important;
+                    border-color: rgba(255, 46, 147, 0.45) !important;
+                    transform: translateY(-1px);
+                }
+            `}</style>
 
             {/* 🌌 3D HORIZON CANVAS */}
             <ProfileBackdrop3D color={accent} />
@@ -708,18 +713,20 @@ function Profile() {
             )}
 
             {/* 🛸 FLOATING TOP HUD BAR */}
-            <div style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                right: 0,
-                padding: '14px 20px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                zIndex: 30,
-                background: 'linear-gradient(180deg, rgba(4,4,8,0.88) 0%, transparent 100%)'
-            }}>
+            <div
+                style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    padding: '14px 20px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    zIndex: 30,
+                    background: 'linear-gradient(180deg, rgba(4,4,8,0.88) 0%, transparent 100%)'
+                }}
+            >
                 <button
                     onClick={() => navigate('/dashboard')}
                     style={{
@@ -754,6 +761,7 @@ function Profile() {
                 >
                     {linkCopied ? 'Link Copied! 📋' : 'Share Link 🔗'}
                 </button>
+
                 <button
                     onClick={() => navigate('/messages')}
                     style={{
@@ -772,7 +780,7 @@ function Profile() {
                 </button>
             </div>
 
-            {/* 👥 FOLLOWERS / FOLLOWING / FRIENDS MODAL (CLICKABLE TO NAVIGATE) */}
+            {/* 👥 FOLLOWERS / FOLLOWING / FRIENDS MODAL */}
             {connectionsModalTab && (
                 <div
                     onClick={() => setConnectionsModalTab(null)}
@@ -821,7 +829,6 @@ function Profile() {
                             </button>
                         </div>
 
-                        {/* Tabs */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', marginBottom: '14px' }}>
                             {[
                                 { key: 'followers', label: `Followers (${followersList.length})` },
@@ -847,7 +854,6 @@ function Profile() {
                             ))}
                         </div>
 
-                        {/* User List */}
                         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '2px' }}>
                             {connectionsLoading ? (
                                 <div style={{ textAlign: 'center', padding: '28px 0', color: '#a1a1aa', fontSize: '13px' }}>
@@ -947,20 +953,24 @@ function Profile() {
                         </div>
 
                         <div onMouseMove={handleCardMove} onMouseLeave={handleCardLeave} style={{ width: '100%', perspective: '1000px' }}>
-                            <div style={{
-                                transform: `rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg)`,
-                                transition: cardTilt.active ? 'transform 0.08s linear' : 'transform 0.4s ease',
-                                position: 'relative',
-                                borderRadius: '28px'
-                            }}>
-                                <div style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    borderRadius: '28px',
-                                    pointerEvents: 'none',
-                                    zIndex: 5,
-                                    background: `radial-gradient(circle at ${cardTilt.gx}% ${cardTilt.gy}%, rgba(255,255,255,${cardTilt.active ? 0.16 : 0}), transparent 55%)`
-                                }} />
+                            <div
+                                style={{
+                                    transform: `rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg)`,
+                                    transition: cardTilt.active ? 'transform 0.08s linear' : 'transform 0.4s ease',
+                                    position: 'relative',
+                                    borderRadius: '28px'
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        position: 'absolute',
+                                        inset: 0,
+                                        borderRadius: '28px',
+                                        pointerEvents: 'none',
+                                        zIndex: 5,
+                                        background: `radial-gradient(circle at ${cardTilt.gx}% ${cardTilt.gy}%, rgba(255,255,255,${cardTilt.active ? 0.16 : 0}), transparent 55%)`
+                                    }}
+                                />
 
                                 <div
                                     ref={storyCardRef}
@@ -982,26 +992,30 @@ function Profile() {
                                         <span style={{ fontSize: '13px', fontWeight: '900', color: '#fff' }}>
                                             vibecheck<span style={{ color: '#ff2e93' }}>.</span>
                                         </span>
-                                        <span style={{
-                                            fontSize: '10px',
-                                            fontWeight: '800',
-                                            padding: '4px 10px',
-                                            borderRadius: '999px',
-                                            background: activeTheme.tagBg,
-                                            color: activeTheme.tagColor
-                                        }}>
+                                        <span
+                                            style={{
+                                                fontSize: '10px',
+                                                fontWeight: '800',
+                                                padding: '4px 10px',
+                                                borderRadius: '999px',
+                                                background: activeTheme.tagBg,
+                                                color: activeTheme.tagColor
+                                            }}
+                                        >
                                             {storyModalData.type === 'message' ? 'SECRET HYPE 💌' : `TRUST ${vibeTrustScore}% 🛡️`}
                                         </span>
                                     </div>
 
                                     {storyModalData.type === 'message' && storyModalData.item ? (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                                            <div style={{
-                                                background: 'rgba(255,255,255,0.06)',
-                                                border: `1px solid ${activeTheme.border}`,
-                                                borderRadius: '20px',
-                                                padding: '20px 16px'
-                                            }}>
+                                            <div
+                                                style={{
+                                                    background: 'rgba(255,255,255,0.06)',
+                                                    border: `1px solid ${activeTheme.border}`,
+                                                    borderRadius: '20px',
+                                                    padding: '20px 16px'
+                                                }}
+                                            >
                                                 <div style={{ fontSize: '11px', fontWeight: '800', letterSpacing: '1.2px', color: activeTheme.tagColor, marginBottom: '8px', textTransform: 'uppercase' }}>
                                                     {storyModalData.item.senderName || 'Anonymous'} sent:
                                                 </div>
@@ -1011,13 +1025,15 @@ function Profile() {
                                             </div>
 
                                             {storyModalData.item.customAnswer && (
-                                                <div style={{
-                                                    background: 'rgba(0,0,0,0.45)',
-                                                    borderRadius: '14px',
-                                                    padding: '12px 14px',
-                                                    fontSize: '12px',
-                                                    color: '#d4d4d8'
-                                                }}>
+                                                <div
+                                                    style={{
+                                                        background: 'rgba(0,0,0,0.45)',
+                                                        borderRadius: '14px',
+                                                        padding: '12px 14px',
+                                                        fontSize: '12px',
+                                                        color: '#d4d4d8'
+                                                    }}
+                                                >
                                                     <div style={{ fontSize: '10px', color: '#a1a1aa', marginBottom: '4px' }}>
                                                         Q: {userData?.user?.customQuestion || 'AMA'}
                                                     </div>
@@ -1030,14 +1046,16 @@ function Profile() {
                                             <div style={{ fontSize: '12px', color: '#a1a1aa', letterSpacing: '2px', marginBottom: '8px' }}>
                                                 @{username.toUpperCase()}
                                             </div>
-                                            <h1 style={{
-                                                fontSize: '28px',
-                                                fontWeight: '900',
-                                                background: activeTheme.accent,
-                                                WebkitBackgroundClip: 'text',
-                                                WebkitTextFillColor: 'transparent',
-                                                margin: '0 0 16px 0'
-                                            }}>
+                                            <h1
+                                                style={{
+                                                    fontSize: '28px',
+                                                    fontWeight: '900',
+                                                    background: activeTheme.accent,
+                                                    WebkitBackgroundClip: 'text',
+                                                    WebkitTextFillColor: 'transparent',
+                                                    margin: '0 0 16px 0'
+                                                }}
+                                            >
                                                 {getVibeTitle(userData?.averageScores)}
                                             </h1>
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1052,16 +1070,18 @@ function Profile() {
                                     )}
 
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
-                                        <div style={{
-                                            width: '100%',
-                                            padding: '11px 14px',
-                                            borderRadius: '14px',
-                                            background: 'rgba(255,255,255,0.07)',
-                                            border: `1px solid ${activeTheme.border}`,
-                                            fontSize: '12px',
-                                            fontWeight: '800',
-                                            color: '#fff'
-                                        }}>
+                                        <div
+                                            style={{
+                                                width: '100%',
+                                                padding: '11px 14px',
+                                                borderRadius: '14px',
+                                                background: 'rgba(255,255,255,0.07)',
+                                                border: `1px solid ${activeTheme.border}`,
+                                                fontSize: '12px',
+                                                fontWeight: '800',
+                                                color: '#fff'
+                                            }}
+                                        >
                                             🔗 send me an anonymous hype →
                                         </div>
                                         <span style={{ fontSize: '11px', color: '#a1a1aa' }}>@{username}</span>
@@ -1117,26 +1137,57 @@ function Profile() {
 
             {/* ❌ NOT FOUND STATE */}
             {!loading && notFound && (
-                <div style={{ position: 'relative', zIndex: 10, maxWidth: '420px', margin: '20vh auto 0 auto', textAlign: 'center', ...glassCardStyle }}>
-                    <div style={{ fontSize: '40px', marginBottom: '10px' }}>🛰️</div>
-                    <h2 style={{ margin: '0 0 8px 0', fontSize: '20px' }}>@{username} not found</h2>
-                    <p style={{ color: '#a1a1aa', fontSize: '14px', marginBottom: '20px' }}>
-                        This vibe portal doesn't exist yet or the username was mistyped.
-                    </p>
-                    <button
-                        onClick={() => navigate('/dashboard')}
+                <div style={{ position: 'relative', zIndex: 10, maxWidth: '420px', margin: '18vh auto 0 auto', textAlign: 'center', ...glassCardStyle }}>
+                    <div
                         style={{
-                            padding: '12px 22px',
-                            borderRadius: '999px',
-                            background: 'linear-gradient(45deg, #f09433, #bc1888)',
-                            color: '#fff',
-                            border: 'none',
-                            fontWeight: '800',
-                            cursor: 'pointer'
+                            fontSize: '42px',
+                            fontWeight: '900',
+                            background: 'linear-gradient(45deg, #ff2e93, #f09433)',
+                            WebkitBackgroundClip: 'text',
+                            WebkitTextFillColor: 'transparent',
+                            marginBottom: '8px'
                         }}
                     >
-                        Back to 3D Portal Hub
-                    </button>
+                        404
+                    </div>
+                    <h2 style={{ margin: '0 0 8px 0', fontSize: '20px', fontWeight: '800' }}>
+                        Lost in the Cyber Void 🌌
+                    </h2>
+                    <p style={{ color: '#a1a1aa', fontSize: '13px', lineHeight: '1.5', marginBottom: '22px' }}>
+                        @{username} exist nahi karta ya link purana ho chuka hai.
+                    </p>
+                    <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                        <button
+                            onClick={() => navigate('/dashboard')}
+                            style={{
+                                padding: '11px 20px',
+                                borderRadius: '999px',
+                                background: 'linear-gradient(45deg, #f09433, #bc1888)',
+                                color: '#fff',
+                                border: 'none',
+                                fontSize: '12px',
+                                fontWeight: '800',
+                                cursor: 'pointer'
+                            }}
+                        >
+                            Go to Portal Hub
+                        </button>
+                        <button
+                            onClick={() => navigate('/')}
+                            style={{
+                                padding: '11px 18px',
+                                borderRadius: '999px',
+                                border: '1px solid rgba(255, 255, 255, 0.16)',
+                                background: 'rgba(255, 255, 255, 0.06)',
+                                color: '#fff',
+                                fontSize: '12px',
+                                fontWeight: '800',
+                                cursor: 'pointer'
+                            }}
+                        >
+                            Home
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -1209,16 +1260,18 @@ function Profile() {
                         </p>
 
                         {/* 👥 CLICKABLE FOLLOWERS / FOLLOWING / FRIENDS BAR */}
-                        <div style={{
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 1fr 1fr',
-                            gap: '8px',
-                            marginBottom: '14px',
-                            background: 'rgba(255, 255, 255, 0.03)',
-                            border: '1px solid rgba(255, 255, 255, 0.08)',
-                            borderRadius: '16px',
-                            padding: '10px 8px'
-                        }}>
+                        <div
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns: '1fr 1fr 1fr',
+                                gap: '8px',
+                                marginBottom: '14px',
+                                background: 'rgba(255, 255, 255, 0.03)',
+                                border: '1px solid rgba(255, 255, 255, 0.08)',
+                                borderRadius: '16px',
+                                padding: '10px 8px'
+                            }}
+                        >
                             <div
                                 onClick={() => openConnectionsModal('followers')}
                                 style={{ cursor: 'pointer', padding: '4px', borderRadius: '10px' }}
@@ -1250,13 +1303,15 @@ function Profile() {
                         </div>
 
                         {/* 🛡️ OVERALL VIBE TRUST SCORE PILL */}
-                        <div style={{
-                            background: trustMeta.bg,
-                            border: `1px solid ${trustMeta.border}`,
-                            borderRadius: '16px',
-                            padding: '10px 14px',
-                            marginBottom: '14px'
-                        }}>
+                        <div
+                            style={{
+                                background: trustMeta.bg,
+                                border: `1px solid ${trustMeta.border}`,
+                                borderRadius: '16px',
+                                padding: '10px 14px',
+                                marginBottom: '14px'
+                            }}
+                        >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                                 <span style={{ fontSize: '11px', fontWeight: '800', color: trustMeta.color, letterSpacing: '0.5px' }}>
                                     🛡️ {trustMeta.label}
@@ -1266,20 +1321,22 @@ function Profile() {
                                 </span>
                             </div>
                             <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '999px', overflow: 'hidden' }}>
-                                <div style={{
-                                    width: `${vibeTrustScore}%`,
-                                    height: '100%',
-                                    background: 'linear-gradient(90deg, #ff2e93, #1ed760)',
-                                    boxShadow: '0 0 12px rgba(255, 46, 147, 0.5)'
-                                }} />
+                                <div
+                                    style={{
+                                        width: `${vibeTrustScore}%`,
+                                        height: '100%',
+                                        background: 'linear-gradient(90deg, #ff2e93, #1ed760)',
+                                        boxShadow: '0 0 12px rgba(255, 46, 147, 0.5)'
+                                    }}
+                                />
                             </div>
                         </div>
 
-                        {/* ACTION PILLS: FOLLOW / FRIENDS + VIBE TITLE + 9:16 CARD */}
+                        {/* ACTION PILLS */}
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
                             {!isOwner && (
                                 <button
-                                    onClick={() => navigate(`/messages/${username}`)}
+                                    onClick={() => navigate(`/messages/${normalizedTarget}`)}
                                     style={{
                                         padding: '8px 16px',
                                         background: 'rgba(255, 255, 255, 0.08)',
@@ -1324,15 +1381,17 @@ function Profile() {
                                 </button>
                             )}
 
-                            <span style={{
-                                padding: '7px 14px',
-                                background: 'rgba(255, 46, 147, 0.14)',
-                                border: '1px solid rgba(255, 46, 147, 0.4)',
-                                borderRadius: '999px',
-                                fontSize: '12px',
-                                fontWeight: '800',
-                                color: '#ff85a2'
-                            }}>
+                            <span
+                                style={{
+                                    padding: '7px 14px',
+                                    background: 'rgba(255, 46, 147, 0.14)',
+                                    border: '1px solid rgba(255, 46, 147, 0.4)',
+                                    borderRadius: '999px',
+                                    fontSize: '12px',
+                                    fontWeight: '800',
+                                    color: '#ff85a2'
+                                }}
+                            >
                                 {getVibeTitle(userData.averageScores)}
                             </span>
 
@@ -1358,14 +1417,16 @@ function Profile() {
                     <div style={glassCardStyle}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
                             <span style={{ fontSize: '15px', fontWeight: '800', letterSpacing: '0.5px' }}>Vibe Analytics 📈</span>
-                            <span style={{
-                                fontSize: '12px',
-                                fontWeight: '800',
-                                padding: '4px 10px',
-                                borderRadius: '999px',
-                                background: 'rgba(255, 46, 147, 0.16)',
-                                color: '#ff2e93'
-                            }}>
+                            <span
+                                style={{
+                                    fontSize: '12px',
+                                    fontWeight: '800',
+                                    padding: '4px 10px',
+                                    borderRadius: '999px',
+                                    background: 'rgba(255, 46, 147, 0.16)',
+                                    color: '#ff2e93'
+                                }}
+                            >
                                 {userData.ratings?.length || 0} Hypes
                             </span>
                         </div>
@@ -1380,12 +1441,14 @@ function Profile() {
                                             <span style={{ fontWeight: '800', fontSize: '12px', color: '#fff' }}>{val}%</span>
                                         </div>
                                         <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '999px', overflow: 'hidden' }}>
-                                            <div style={{
-                                                width: `${val}%`,
-                                                height: '100%',
-                                                background: 'linear-gradient(90deg, #ff2e93, #f09433)',
-                                                boxShadow: '0 0 10px rgba(255, 46, 147, 0.6)'
-                                            }} />
+                                            <div
+                                                style={{
+                                                    width: `${val}%`,
+                                                    height: '100%',
+                                                    background: 'linear-gradient(90deg, #ff2e93, #f09433)',
+                                                    boxShadow: '0 0 10px rgba(255, 46, 147, 0.6)'
+                                                }}
+                                            />
                                         </div>
                                     </div>
                                 );
@@ -1451,16 +1514,18 @@ function Profile() {
                             </div>
                         ) : (
                             <div>
-                                <div style={{
-                                    fontSize: '15px',
-                                    fontWeight: '600',
-                                    color: '#fff',
-                                    marginBottom: !isOwner ? '14px' : 0,
-                                    padding: '14px 16px',
-                                    background: 'rgba(255,255,255,0.04)',
-                                    borderRadius: '14px',
-                                    borderLeft: '3px solid #ff2e93'
-                                }}>
+                                <div
+                                    style={{
+                                        fontSize: '15px',
+                                        fontWeight: '600',
+                                        color: '#fff',
+                                        marginBottom: !isOwner ? '14px' : 0,
+                                        padding: '14px 16px',
+                                        background: 'rgba(255,255,255,0.04)',
+                                        borderRadius: '14px',
+                                        borderLeft: '3px solid #ff2e93'
+                                    }}
+                                >
                                     "{userData.user.customQuestion || 'Farewell mein mujhe kya pehenna chahiye?'}"
                                 </div>
                                 {!isOwner && (
@@ -1641,17 +1706,19 @@ function Profile() {
                             />
 
                             {sentBanner && (
-                                <div style={{
-                                    padding: '12px',
-                                    borderRadius: '12px',
-                                    background: 'rgba(30, 215, 96, 0.16)',
-                                    border: '1px solid #1ed760',
-                                    color: '#1ed760',
-                                    fontSize: '13px',
-                                    fontWeight: '800',
-                                    textAlign: 'center',
-                                    marginBottom: '12px'
-                                }}>
+                                <div
+                                    style={{
+                                        padding: '12px',
+                                        borderRadius: '12px',
+                                        background: 'rgba(30, 215, 96, 0.16)',
+                                        border: '1px solid #1ed760',
+                                        color: '#1ed760',
+                                        fontSize: '13px',
+                                        fontWeight: '800',
+                                        textAlign: 'center',
+                                        marginBottom: '12px'
+                                    }}
+                                >
                                     Vibe Hype Sent Anonymously! 💌✨
                                 </div>
                             )}
@@ -1721,7 +1788,7 @@ function Profile() {
                                         }}
                                     >
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                            <h4 style={{ margin: 0, fontSize: '12px', fontWeight: '800', color: (!r.senderName || r.senderName === 'Anonymous') ? '#ff2e93' : '#1ed760' }}>
+                                            <h4 style={{ margin: 0, fontSize: '12px', fontWeight: '800', color: !r.senderName || r.senderName === 'Anonymous' ? '#ff2e93' : '#1ed760' }}>
                                                 {r.senderName || 'Anonymous'}
                                             </h4>
 
