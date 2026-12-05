@@ -141,6 +141,12 @@ const CorridorTunnel3D = ({ test }) => {
     );
 };
 
+const REALM_QUESTIONS = [
+    { q: 'Group chat mein drama shuru ho toh tumhara move kya hota hai?', opts: ['Silent Observer', 'Calm Strategist', 'Chaos Fuel', 'Peacemaker'] },
+    { q: 'Sabse bada superpower kaunsa chahiye?', opts: ['Mind Reading', 'Unbothered Calm', 'Instant Charisma', 'Future Sight'] },
+    { q: 'Late night 2 AM mein sabse zyada kya chalta hai?', opts: ['Overthinking', 'Music & Aesthetics', 'Deep Plans', 'Pure Delulu'] }
+];
+
 const Dashboard = () => {
     const navigate = useNavigate();
     const myUsername = localStorage.getItem('vibe_username') || localStorage.getItem('username');
@@ -151,6 +157,12 @@ const Dashboard = () => {
     const [isInteracting, setIsInteracting] = useState(false);
     const [dialAngle, setDialAngle] = useState(0);
     const [enteringTest, setEnteringTest] = useState(null);
+
+    // Interactive Realm Modal State (prevents 404 on /test/*)
+    const [activeRealm, setActiveRealm] = useState(null);
+    const [stepIdx, setStepIdx] = useState(0);
+    const [picks, setPicks] = useState([]);
+    const [realmResult, setRealmResult] = useState(null);
 
     useEffect(() => {
         const onResize = () => setIsMobile(window.innerWidth < 640);
@@ -181,7 +193,7 @@ const Dashboard = () => {
             color: '#ff9a3c',
             bg: 'radial-gradient(circle at 80% 25%, #994300 0%, #261105 55%, #07050a 100%)',
             pattern: 'radial-gradient(rgba(255,154,60,0.18) 1px, transparent 1px)',
-            route: '/test/mbti'
+            verdicts: ['INTJ — Silent Architect', 'ENFP — Chaotic Visionary', 'ISTP — Ice-Cold Tactician']
         },
         {
             id: 'villain-arc',
@@ -193,7 +205,7 @@ const Dashboard = () => {
             color: '#e4e4e7',
             bg: 'radial-gradient(circle at 85% 50%, #4b4b54 0%, #16161b 55%, #050507 100%)',
             pattern: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.07) 0px, rgba(255,255,255,0.07) 1px, transparent 1px, transparent 28px)',
-            route: '/test/villain-arc'
+            verdicts: ['Dark Stoic — Unshakeable', 'Shadow Mastermind — Calculated', 'Lone Wolf — Moves in Silence']
         },
         {
             id: 'rizz-check',
@@ -205,7 +217,7 @@ const Dashboard = () => {
             color: '#f5b041',
             bg: 'radial-gradient(circle at 75% 80%, #7d520b 0%, #211605 55%, #07050a 100%)',
             pattern: 'repeating-linear-gradient(-45deg, rgba(245,176,65,0.1) 0px, rgba(245,176,65,0.1) 1px, transparent 1px, transparent 20px)',
-            route: '/test/rizz-check'
+            verdicts: ['Old Money Calm — Effortless', 'Unspoken Menace — High Tension', 'Smooth Operator — Natural Ease']
         },
         {
             id: 'baddie-type',
@@ -217,7 +229,7 @@ const Dashboard = () => {
             color: '#ff3b6b',
             bg: 'radial-gradient(circle at 50% 85%, #910e31 0%, #260511 55%, #07050a 100%)',
             pattern: 'radial-gradient(rgba(255,59,107,0.2) 1.2px, transparent 1.2px)',
-            route: '/test/baddie-type'
+            verdicts: ['Midnight Siren — Magnetic', 'Soft Luxury Icon — Untouchable', 'Main Character Muse — Bold']
         },
         {
             id: 'delulu-meter',
@@ -229,7 +241,7 @@ const Dashboard = () => {
             color: '#d946ef',
             bg: 'radial-gradient(circle at 20% 80%, #78138a 0%, #210629 55%, #07050a 100%)',
             pattern: 'repeating-linear-gradient(45deg, rgba(217,70,239,0.1) 0px, rgba(217,70,239,0.1) 1px, transparent 1px, transparent 24px)',
-            route: '/test/delulu-meter'
+            verdicts: ['98% Delulu Diva — Manifesting Daily', 'High-Standards Royal — Zero Settling', 'Reality Hacker — Delulu That Works']
         },
         {
             id: 'red-flag',
@@ -241,7 +253,7 @@ const Dashboard = () => {
             color: '#ff2e4c',
             bg: 'radial-gradient(circle at 15% 50%, #8f0b21 0%, #24050a 55%, #07050a 100%)',
             pattern: 'repeating-linear-gradient(0deg, rgba(255,46,76,0.09) 0px, rgba(255,46,76,0.09) 1px, transparent 1px, transparent 26px)',
-            route: '/test/red-flag'
+            verdicts: ['Crimson Alert — Replies 3 Days Later', 'Selective Listener — Hears Only Vibes', 'Certified Menace — Sweet Until Provoked']
         },
         {
             id: 'aura-reader',
@@ -253,13 +265,12 @@ const Dashboard = () => {
             color: '#8b5cf6',
             bg: 'radial-gradient(circle at 20% 20%, #5821ad 0%, #170933 55%, #07050a 100%)',
             pattern: 'radial-gradient(rgba(139,92,246,0.22) 1.2px, transparent 1.2px)',
-            route: '/test/aura-reader'
+            verdicts: ['Ultraviolet Aura — Rare & Intuitive', 'Neon Rose Aura — Electric Presence', 'Obsidian Gold Aura — Grounded Power']
         }
     ];
 
-    // ✨ Auto-spotlight cycle on mobile/idle so the wheel is always alive & glowing
     useEffect(() => {
-        if (isInteracting || enteringTest) return;
+        if (isInteracting || enteringTest || activeRealm) return;
         const timer = setInterval(() => {
             setActiveIdx((prev) => {
                 const next = (prev + 1) % TESTS.length;
@@ -268,9 +279,8 @@ const Dashboard = () => {
             });
         }, 2400);
         return () => clearInterval(timer);
-    }, [isInteracting, enteringTest, TESTS.length]);
+    }, [isInteracting, enteringTest, activeRealm, TESTS.length]);
 
-    // Convert screen coordinates (mouse or touch) into slice index + smooth angle
     const updateFromCoords = (clientX, clientY) => {
         const cx = window.innerWidth / 2;
         const cy = window.innerHeight * (isMobile ? 0.46 : 0.5);
@@ -282,11 +292,13 @@ const Dashboard = () => {
     };
 
     const handleMouseMove = (e) => {
+        if (activeRealm) return;
         setIsInteracting(true);
         updateFromCoords(e.clientX, e.clientY);
     };
 
     const handleTouchMove = (e) => {
+        if (activeRealm) return;
         if (e.touches && e.touches[0]) {
             setIsInteracting(true);
             updateFromCoords(e.touches[0].clientX, e.touches[0].clientY);
@@ -296,15 +308,36 @@ const Dashboard = () => {
     const handleSearch = (e) => {
         e.preventDefault();
         if (searchQuery.trim()) {
-            navigate(`/${searchQuery.trim().toLowerCase()}`);
+            const clean = searchQuery.trim().replace(/^@/, '').toLowerCase();
+            navigate(`/${clean}`);
         }
     };
 
     const handleEnterPortal = (test) => {
         setEnteringTest(test);
         setTimeout(() => {
-            navigate(test.route);
+            setEnteringTest(null);
+            if (test.id === 'main' && test.route) {
+                navigate(test.route);
+            } else {
+                setActiveRealm(test);
+                setStepIdx(0);
+                setPicks([]);
+                setRealmResult(null);
+            }
         }, 1120);
+    };
+
+    const handlePickOption = (opt) => {
+        const nextPicks = [...picks, opt];
+        setPicks(nextPicks);
+        if (stepIdx + 1 < REALM_QUESTIONS.length) {
+            setStepIdx(stepIdx + 1);
+        } else {
+            const list = activeRealm?.verdicts || ['Main Character Energy'];
+            const scoreSum = nextPicks.join('').length;
+            setRealmResult(list[scoreSum % list.length]);
+        }
     };
 
     const getSliceClipPath = (idx) => {
@@ -344,34 +377,172 @@ const Dashboard = () => {
             }}
         >
             <style>{`
-        @keyframes pulseCue {
-          0%, 100% { opacity: 0.55; }
-          50% { opacity: 1; }
-        }
-        .cue-blink {
-          animation: pulseCue 2s ease-in-out infinite;
-        }
-        .slice-layer {
-          position: absolute;
-          inset: 0;
-          cursor: pointer;
-          transition: filter 0.35s ease;
-        }
-        .slice-bg-content {
-          position: absolute;
-          inset: 0;
-          transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-        }
-      `}</style>
+                @keyframes pulseCue {
+                    0%, 100% { opacity: 0.55; }
+                    50% { opacity: 1; }
+                }
+                .cue-blink {
+                    animation: pulseCue 2s ease-in-out infinite;
+                }
+                .slice-layer {
+                    position: absolute;
+                    inset: 0;
+                    cursor: pointer;
+                    transition: filter 0.35s ease;
+                }
+                .slice-bg-content {
+                    position: absolute;
+                    inset: 0;
+                    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+                }
+            `}</style>
 
             {/* 🌀 REAL 3D CORRIDOR FLY-THROUGH OVERLAY */}
             {enteringTest && <CorridorTunnel3D test={enteringTest} />}
+
+            {/* 🎮 INTERACTIVE REALM MODAL */}
+            {activeRealm && (
+                <div
+                    onClick={() => setActiveRealm(null)}
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 950,
+                        background: 'rgba(4, 4, 10, 0.88)',
+                        backdropFilter: 'blur(16px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '18px'
+                    }}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            width: '100%',
+                            maxWidth: '420px',
+                            background: 'rgba(14, 14, 24, 0.94)',
+                            border: `1px solid ${activeRealm.color}88`,
+                            borderRadius: '26px',
+                            padding: '24px',
+                            boxShadow: `0 24px 60px rgba(0,0,0,0.85), 0 0 35px ${activeRealm.color}33`,
+                            textAlign: 'center'
+                        }}
+                    >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                            <span style={{ fontSize: '12px', fontWeight: '900', color: activeRealm.color, letterSpacing: '1.2px' }}>
+                                {activeRealm.emoji} {activeRealm.title.toUpperCase()}
+                            </span>
+                            <button
+                                onClick={() => setActiveRealm(null)}
+                                style={{
+                                    background: 'rgba(255,255,255,0.08)',
+                                    border: '1px solid rgba(255,255,255,0.18)',
+                                    color: '#fff',
+                                    borderRadius: '999px',
+                                    padding: '4px 10px',
+                                    fontSize: '11px',
+                                    fontWeight: '800',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        {!realmResult ? (
+                            <div>
+                                <div style={{ fontSize: '11px', color: '#a1a1aa', fontWeight: '800', marginBottom: '8px' }}>
+                                    SCAN {stepIdx + 1} / {REALM_QUESTIONS.length}
+                                </div>
+                                <h3 style={{ margin: '0 0 18px 0', fontSize: '18px', fontWeight: '800', lineHeight: '1.35' }}>
+                                    {REALM_QUESTIONS[stepIdx].q}
+                                </h3>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                    {REALM_QUESTIONS[stepIdx].opts.map((opt) => (
+                                        <button
+                                            key={opt}
+                                            onClick={() => handlePickOption(opt)}
+                                            style={{
+                                                padding: '13px 10px',
+                                                borderRadius: '14px',
+                                                border: `1px solid ${activeRealm.color}55`,
+                                                background: 'rgba(255,255,255,0.04)',
+                                                color: '#fff',
+                                                fontSize: '12px',
+                                                fontWeight: '800',
+                                                cursor: 'pointer'
+                                            }}
+                                        >
+                                            {opt}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : (
+                            <div>
+                                <div style={{ fontSize: '11px', color: '#a1a1aa', letterSpacing: '1.5px', marginBottom: '6px' }}>
+                                    REALM VERDICT
+                                </div>
+                                <div
+                                    style={{
+                                        fontSize: '22px',
+                                        fontWeight: '900',
+                                        color: activeRealm.color,
+                                        marginBottom: '10px'
+                                    }}
+                                >
+                                    {realmResult}
+                                </div>
+                                <p style={{ margin: '0 0 20px 0', fontSize: '13px', color: '#d4d4d8' }}>
+                                    {activeRealm.desc}
+                                </p>
+                                <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                                    <button
+                                        onClick={() => {
+                                            setStepIdx(0);
+                                            setPicks([]);
+                                            setRealmResult(null);
+                                        }}
+                                        style={{
+                                            padding: '11px 16px',
+                                            borderRadius: '12px',
+                                            border: '1px solid rgba(255,255,255,0.18)',
+                                            background: 'rgba(255,255,255,0.07)',
+                                            color: '#fff',
+                                            fontSize: '12px',
+                                            fontWeight: '800',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        Retry ↻
+                                    </button>
+                                    <button
+                                        onClick={() => navigate(myUsername ? `/${myUsername}` : '/')}
+                                        style={{
+                                            padding: '11px 18px',
+                                            borderRadius: '12px',
+                                            border: 'none',
+                                            background: activeRealm.color,
+                                            color: '#050508',
+                                            fontSize: '12px',
+                                            fontWeight: '900',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        Open Vibe Profile →
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* 🌈 8 FULL-SCREEN BLEED RADIAL SLICES */}
             {TESTS.map((test, idx) => {
                 const isActive = activeIdx === idx;
                 const midRad = ((idx * 45) * Math.PI) / 180;
-                // Responsive ray radius so text sits inside wide part of wedge on mobile
                 const radiusX = isMobile ? 37 : 34;
                 const radiusY = isMobile ? 31 : 34;
                 const originY = isMobile ? 46 : 50;
@@ -402,53 +573,62 @@ const Dashboard = () => {
                                 transform: isActive ? 'scale(1.05)' : 'scale(1)'
                             }}
                         >
-                            <div style={{
-                                position: 'absolute',
-                                inset: 0,
-                                backgroundImage: test.pattern,
-                                backgroundSize: test.pattern.includes('radial') ? '22px 22px' : 'auto',
-                                opacity: isActive ? 0.9 : 0.4
-                            }} />
+                            <div
+                                style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    backgroundImage: test.pattern,
+                                    backgroundSize: test.pattern.includes('radial') ? '22px 22px' : 'auto',
+                                    opacity: isActive ? 0.9 : 0.4
+                                }}
+                            />
 
-                            {/* Slice Emoji + Crisp Non-Clipping Title */}
-                            <div style={{
-                                position: 'absolute',
-                                left: `${artX}%`,
-                                top: `${artY}%`,
-                                transform: `translate(-50%, -50%) scale(${isActive ? 1.12 : 0.92})`,
-                                transition: 'all 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
-                                textAlign: 'center',
-                                pointerEvents: 'none',
-                                width: isMobile ? '96px' : '180px'
-                            }}>
-                                <div style={{
-                                    fontSize: isMobile ? '34px' : 'clamp(44px, 5.5vw, 72px)',
-                                    filter: isActive ? `drop-shadow(0 0 24px ${test.color})` : 'none',
-                                    opacity: isActive ? 1 : 0.72,
-                                    lineHeight: 1
-                                }}>
+                            <div
+                                style={{
+                                    position: 'absolute',
+                                    left: `${artX}%`,
+                                    top: `${artY}%`,
+                                    transform: `translate(-50%, -50%) scale(${isActive ? 1.12 : 0.92})`,
+                                    transition: 'all 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+                                    textAlign: 'center',
+                                    pointerEvents: 'none',
+                                    width: isMobile ? '96px' : '180px'
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        fontSize: isMobile ? '34px' : 'clamp(44px, 5.5vw, 72px)',
+                                        filter: isActive ? `drop-shadow(0 0 24px ${test.color})` : 'none',
+                                        opacity: isActive ? 1 : 0.72,
+                                        lineHeight: 1
+                                    }}
+                                >
                                     {test.emoji}
                                 </div>
-                                <div style={{
-                                    marginTop: '6px',
-                                    fontSize: isMobile ? '10px' : '14px',
-                                    fontWeight: '900',
-                                    letterSpacing: isMobile ? '1.4px' : '2.8px',
-                                    color: '#fff',
-                                    textShadow: isActive ? `0 0 14px ${test.color}` : 'none',
-                                    opacity: isActive ? 1 : 0.65,
-                                    whiteSpace: 'nowrap'
-                                }}>
+                                <div
+                                    style={{
+                                        marginTop: '6px',
+                                        fontSize: isMobile ? '10px' : '14px',
+                                        fontWeight: '900',
+                                        letterSpacing: isMobile ? '1.4px' : '2.8px',
+                                        color: '#fff',
+                                        textShadow: isActive ? `0 0 14px ${test.color}` : 'none',
+                                        opacity: isActive ? 1 : 0.65,
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
                                     {isMobile ? test.short : test.title.toUpperCase()}
                                 </div>
                                 {!isMobile && (
-                                    <div style={{
-                                        marginTop: '4px',
-                                        fontSize: '11px',
-                                        color: 'rgba(255,255,255,0.78)',
-                                        opacity: isActive ? 1 : 0,
-                                        transition: 'opacity 0.25s ease'
-                                    }}>
+                                    <div
+                                        style={{
+                                            marginTop: '4px',
+                                            fontSize: '11px',
+                                            color: 'rgba(255,255,255,0.78)',
+                                            opacity: isActive ? 1 : 0,
+                                            transition: 'opacity 0.25s ease'
+                                        }}
+                                    >
                                         {test.desc}
                                     </div>
                                 )}
@@ -500,17 +680,17 @@ const Dashboard = () => {
                     boxSizing: 'border-box'
                 }}
             >
-                {/* Outer Dashed Ring */}
-                <div style={{
-                    position: 'absolute',
-                    inset: '-6px',
-                    borderRadius: '50%',
-                    border: `1.5px dashed ${activeColor}99`,
-                    transition: 'border-color 0.3s ease',
-                    pointerEvents: 'none'
-                }} />
+                <div
+                    style={{
+                        position: 'absolute',
+                        inset: '-6px',
+                        borderRadius: '50%',
+                        border: `1.5px dashed ${activeColor}99`,
+                        transition: 'border-color 0.3s ease',
+                        pointerEvents: 'none'
+                    }}
+                />
 
-                {/* 8 Precision Radar Tick Marks (No overlapping or upside-down text!) */}
                 {TESTS.map((t, idx) => (
                     <div
                         key={t.id}
@@ -523,38 +703,42 @@ const Dashboard = () => {
                             pointerEvents: 'none'
                         }}
                     >
-                        <div style={{
-                            width: activeIdx === idx ? '3px' : '1.5px',
-                            height: activeIdx === idx ? '10px' : '6px',
-                            borderRadius: '2px',
-                            background: activeIdx === idx ? t.color : 'rgba(255,255,255,0.22)',
-                            transition: 'all 0.25s ease'
-                        }} />
+                        <div
+                            style={{
+                                width: activeIdx === idx ? '3px' : '1.5px',
+                                height: activeIdx === idx ? '10px' : '6px',
+                                borderRadius: '2px',
+                                background: activeIdx === idx ? t.color : 'rgba(255,255,255,0.22)',
+                                transition: 'all 0.25s ease'
+                            }}
+                        />
                     </div>
                 ))}
 
-                {/* Orbiting Glowing Tuner Dot */}
-                <div style={{
-                    position: 'absolute',
-                    inset: '14px',
-                    transform: `rotate(${dialAngle}deg)`,
-                    transition: isInteracting ? 'transform 0.08s linear' : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
-                    pointerEvents: 'none'
-                }}>
-                    <div style={{
+                <div
+                    style={{
                         position: 'absolute',
-                        top: 0,
-                        left: '50%',
-                        transform: 'translate(-50%, -50%)',
-                        width: '10px',
-                        height: '10px',
-                        borderRadius: '50%',
-                        background: activeColor,
-                        boxShadow: `0 0 14px ${activeColor}, 0 0 28px ${activeColor}`
-                    }} />
+                        inset: '14px',
+                        transform: `rotate(${dialAngle}deg)`,
+                        transition: isInteracting ? 'transform 0.08s linear' : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
+                        pointerEvents: 'none'
+                    }}
+                >
+                    <div
+                        style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            width: '10px',
+                            height: '10px',
+                            borderRadius: '50%',
+                            background: activeColor,
+                            boxShadow: `0 0 14px ${activeColor}, 0 0 28px ${activeColor}`
+                        }}
+                    />
                 </div>
 
-                {/* Center Typography */}
                 <div
                     className="cue-blink"
                     style={{
@@ -569,48 +753,56 @@ const Dashboard = () => {
                     {isMobile ? 'SWIPE DIAL OR TAP' : 'TUNE & CLICK'}
                 </div>
 
-                <div style={{
-                    fontSize: isMobile ? '17px' : '25px',
-                    fontWeight: '900',
-                    letterSpacing: '-0.5px',
-                    color: '#fff',
-                    textAlign: 'center',
-                    lineHeight: '1.15'
-                }}>
+                <div
+                    style={{
+                        fontSize: isMobile ? '17px' : '25px',
+                        fontWeight: '900',
+                        letterSpacing: '-0.5px',
+                        color: '#fff',
+                        textAlign: 'center',
+                        lineHeight: '1.15'
+                    }}
+                >
                     {currentTest.title}
                 </div>
 
-                <div style={{
-                    marginTop: '8px',
-                    fontSize: isMobile ? '9px' : '11px',
-                    color: activeColor,
-                    letterSpacing: '1.4px',
-                    fontWeight: '800'
-                }}>
+                <div
+                    style={{
+                        marginTop: '8px',
+                        fontSize: isMobile ? '9px' : '11px',
+                        color: activeColor,
+                        letterSpacing: '1.4px',
+                        fontWeight: '800'
+                    }}
+                >
                     {currentTest.tag} • ENTER →
                 </div>
             </div>
 
             {/* 🛸 RESPONSIVE TOP BAR */}
-            <div style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                right: 0,
-                padding: isMobile ? '12px 14px' : '18px 28px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '8px',
-                zIndex: 25
-            }}>
-                <div style={{
-                    fontSize: isMobile ? '16px' : '20px',
-                    fontWeight: '900',
-                    letterSpacing: '-0.5px',
-                    color: '#fff',
-                    flexShrink: 0
-                }}>
+            <div
+                style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    padding: isMobile ? '12px 14px' : '18px 28px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                    zIndex: 25
+                }}
+            >
+                <div
+                    style={{
+                        fontSize: isMobile ? '16px' : '20px',
+                        fontWeight: '900',
+                        letterSpacing: '-0.5px',
+                        color: '#fff',
+                        flexShrink: 0
+                    }}
+                >
                     vibecheck<span style={{ color: activeColor }}>.</span>
                 </div>
 
@@ -643,17 +835,20 @@ const Dashboard = () => {
                             minWidth: 0
                         }}
                     />
-                    <button type="submit" style={{
-                        background: '#fff',
-                        color: '#000',
-                        border: 'none',
-                        borderRadius: '999px',
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        fontWeight: '800',
-                        cursor: 'pointer',
-                        flexShrink: 0
-                    }}>
+                    <button
+                        type="submit"
+                        style={{
+                            background: '#fff',
+                            color: '#000',
+                            border: 'none',
+                            borderRadius: '999px',
+                            padding: '4px 10px',
+                            fontSize: '11px',
+                            fontWeight: '800',
+                            cursor: 'pointer',
+                            flexShrink: 0
+                        }}
+                    >
                         Go
                     </button>
                 </form>
@@ -677,27 +872,29 @@ const Dashboard = () => {
                 </button>
             </div>
 
-            {/* 📱 BOTTOM FLOATING GLASS LAUNCH BAR (Super clean on mobile) */}
-            <div style={{
-                position: 'fixed',
-                bottom: isMobile ? '18px' : '24px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                width: 'calc(100% - 28px)',
-                maxWidth: '440px',
-                background: 'rgba(10, 10, 18, 0.78)',
-                backdropFilter: 'blur(18px)',
-                WebkitBackdropFilter: 'blur(18px)',
-                border: `1px solid ${activeColor}55`,
-                borderRadius: '20px',
-                padding: '12px 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                boxShadow: `0 16px 40px rgba(0,0,0,0.8), 0 0 25px ${activeColor}22`,
-                zIndex: 25
-            }}>
+            {/* 📱 BOTTOM FLOATING GLASS LAUNCH BAR */}
+            <div
+                style={{
+                    position: 'fixed',
+                    bottom: isMobile ? '18px' : '24px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    width: 'calc(100% - 28px)',
+                    maxWidth: '440px',
+                    background: 'rgba(10, 10, 18, 0.78)',
+                    backdropFilter: 'blur(18px)',
+                    WebkitBackdropFilter: 'blur(18px)',
+                    border: `1px solid ${activeColor}55`,
+                    borderRadius: '20px',
+                    padding: '12px 16px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    boxShadow: `0 16px 40px rgba(0,0,0,0.8), 0 0 25px ${activeColor}22`,
+                    zIndex: 25
+                }}
+            >
                 <div style={{ minWidth: 0, textAlign: 'left' }}>
                     <div style={{ fontSize: '13px', fontWeight: '800', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {currentTest.emoji} {currentTest.title}
